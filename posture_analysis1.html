@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>全身姿态分析</title>
+<style>
+:root{--bg:#050810;--panel:#0c1120;--border:#1a2540;--accent:#00f5d4;--accent2:#7b61ff;--warn:#ffb703;--text:#e2e8f0;--muted:#4a5a7a;--good:#06d6a0;--bad:#ef233c;--card:#0f1a2e;}
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;}
+body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(rgba(0,245,212,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,245,212,.03) 1px,transparent 1px);background-size:36px 36px;pointer-events:none;z-index:0;}
+
+.hdr{position:relative;z-index:10;display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--border);background:rgba(5,8,16,.97);}
+.logo{display:flex;align-items:center;gap:10px;}
+.logo-box{width:32px;height:32px;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:16px;}
+.logo-t{font-size:13px;font-weight:700;letter-spacing:2px;color:var(--accent);}
+.logo-s{font-size:10px;color:var(--muted);letter-spacing:1px;}
+.hdr-right{display:flex;align-items:center;gap:10px;font-size:11px;}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--muted);}
+.dot.on{background:var(--good);box-shadow:0 0 8px var(--good);animation:blink 2s infinite;}
+@keyframes blink{0%,100%{opacity:1;}50%{opacity:.4;}}
+#fpsEl{color:var(--muted);font-size:11px;min-width:48px;text-align:right;}
+
+.wrap{position:relative;z-index:1;display:flex;flex-direction:column;height:calc(100vh - 53px);}
+@media(min-width:700px){.wrap{flex-direction:row;}}
+
+.cam-wrap{position:relative;flex:1;background:#000;overflow:hidden;min-height:50vh;}
+@media(min-width:700px){.cam-wrap{min-height:unset;}}
+#video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block;}
+#canvas{position:absolute;top:0;left:0;width:100%;height:100%;transform:scaleX(-1);}
+
+.br{position:absolute;width:18px;height:18px;border-color:var(--accent);border-style:solid;opacity:.7;z-index:5;}
+.br.tl{top:12px;left:12px;border-width:2px 0 0 2px;}
+.br.tr{top:12px;right:12px;border-width:2px 2px 0 0;}
+.br.bl{bottom:12px;left:12px;border-width:0 0 2px 2px;}
+.br.br2{bottom:12px;right:12px;border-width:0 2px 2px 0;}
+
+.cam-score{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:5;text-align:center;display:none;}
+.cam-score-label{font-size:9px;letter-spacing:2px;color:rgba(255,255,255,.5);}
+.cam-score-val{font-size:36px;font-weight:700;line-height:1;text-shadow:0 0 20px currentColor;}
+
+.overlay{position:absolute;inset:0;background:var(--panel);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;z-index:20;padding:24px;}
+.ov-icon{width:70px;height:70px;border:2px solid var(--accent);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;animation:glow 2s infinite;}
+@keyframes glow{0%,100%{box-shadow:0 0 16px rgba(0,245,212,.3);}50%{box-shadow:0 0 36px rgba(0,245,212,.7);}}
+.ov-title{font-size:18px;font-weight:600;letter-spacing:2px;}
+.ov-desc{font-size:12px;color:var(--muted);text-align:center;line-height:1.9;max-width:260px;}
+.btn-go{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#000;border:none;padding:13px 36px;border-radius:6px;font-size:13px;font-weight:700;letter-spacing:2px;cursor:pointer;transition:.3s;}
+.btn-go:hover{transform:translateY(-2px);box-shadow:0 8px 28px rgba(0,245,212,.4);}
+.btn-go:disabled{opacity:.6;cursor:not-allowed;transform:none;}
+.ov-err{color:var(--bad);font-size:12px;text-align:center;display:none;max-width:260px;line-height:1.6;}
+
+.panel{background:var(--bg);overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;}
+@media(min-width:700px){.panel{width:300px;flex-shrink:0;border-left:1px solid var(--border);}}
+@media(max-width:699px){.panel{max-height:50vh;border-top:1px solid var(--border);}}
+
+.sec{padding:14px 16px;border-bottom:1px solid var(--border);}
+.sec-t{font-size:9px;letter-spacing:3px;color:var(--muted);text-transform:uppercase;margin-bottom:12px;display:flex;align-items:center;gap:8px;}
+.sec-t::after{content:'';flex:1;height:1px;background:var(--border);}
+
+.ring-row{display:flex;align-items:center;gap:16px;}
+.ring-wrap{position:relative;width:80px;height:80px;flex-shrink:0;}
+.ring-wrap svg{transform:rotate(-90deg);}
+.ring-txt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;}
+.ring-num{font-size:20px;font-weight:700;line-height:1;}
+.ring-lbl{font-size:9px;color:var(--muted);}
+.ring-info{flex:1;}
+.ring-grade{font-size:18px;font-weight:700;margin-bottom:3px;}
+.ring-desc{font-size:11px;color:var(--muted);line-height:1.7;}
+
+.mrow{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+.micon{width:26px;height:26px;border-radius:5px;background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;}
+.minfo{flex:1;min-width:0;}
+.mname{font-size:11px;color:var(--muted);margin-bottom:3px;}
+.mbar-bg{background:var(--border);height:3px;border-radius:2px;overflow:hidden;}
+.mbar{height:100%;border-radius:2px;transition:width .5s,background .3s;}
+.mval{font-size:11px;font-weight:700;min-width:32px;text-align:right;}
+
+.agrid{display:grid;grid-template-columns:1fr 1fr;gap:7px;}
+.acard{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:9px;text-align:center;}
+.aname{font-size:9px;color:var(--muted);margin-bottom:3px;letter-spacing:1px;}
+.aval{font-size:16px;font-weight:700;}
+.asta{font-size:9px;margin-top:2px;letter-spacing:1px;}
+
+.issue{display:flex;gap:9px;padding:9px;background:var(--card);border-radius:6px;margin-bottom:7px;border-left:3px solid var(--bad);}
+.issue.w{border-left-color:var(--warn);}
+.issue.g{border-left-color:var(--good);}
+.idot{width:5px;height:5px;border-radius:50%;background:var(--bad);margin-top:5px;flex-shrink:0;}
+.idot.w{background:var(--warn);}
+.idot.g{background:var(--good);}
+.itxt{font-size:11px;line-height:1.6;}
+.ititle{font-weight:600;margin-bottom:2px;font-size:12px;}
+
+.tl{display:flex;gap:2px;align-items:flex-end;height:36px;}
+.tlb{flex:1;border-radius:2px 2px 0 0;min-height:3px;background:var(--border);transition:height .3s,background .3s;}
+.tl-sub{display:flex;justify-content:space-between;margin-top:5px;font-size:9px;color:var(--muted);}
+.idle{text-align:center;padding:16px;color:var(--muted);font-size:11px;line-height:2;}
+</style>
+</head>
+<body>
+<header class="hdr">
+  <div class="logo">
+    <div class="logo-box">🤸</div>
+    <div>
+      <div class="logo-t">BODYSCAN AI</div>
+      <div class="logo-s">全身姿态分析系统</div>
+    </div>
+  </div>
+  <div class="hdr-right">
+    <div class="dot" id="dot"></div>
+    <span id="statusEl" style="color:var(--muted)">待机</span>
+    <span id="fpsEl">-- FPS</span>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="cam-wrap">
+    <div class="br tl"></div><div class="br tr"></div>
+    <div class="br bl"></div><div class="br br2"></div>
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="cam-score" id="camScore">
+      <div class="cam-score-label">综合评分</div>
+      <div class="cam-score-val" id="camScoreVal">--</div>
+    </div>
+    <div class="overlay" id="overlay">
+      <div class="ov-icon">⚡</div>
+      <div class="ov-title">全身姿态分析</div>
+      <div class="ov-desc">实时分析头部・肩部・脊柱・髋部・膝盖姿态<br>请站在摄像头前约1.5米，确保全身入镜</div>
+      <button class="btn-go" id="startBtn" onclick="startApp()">启动分析</button>
+      <div class="ov-err" id="errEl"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="sec">
+      <div class="sec-t">综合评分</div>
+      <div class="ring-row">
+        <div class="ring-wrap">
+          <svg width="80" height="80" viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="33" fill="none" stroke="var(--border)" stroke-width="5"/>
+            <circle id="ringCircle" cx="40" cy="40" r="33" fill="none" stroke="var(--accent)" stroke-width="5"
+              stroke-dasharray="207" stroke-dashoffset="207" stroke-linecap="round"
+              style="transition:stroke-dashoffset .8s ease,stroke .4s;"/>
+          </svg>
+          <div class="ring-txt">
+            <div class="ring-num" id="ringNum" style="color:var(--accent)">--</div>
+            <div class="ring-lbl">/ 100</div>
+          </div>
+        </div>
+        <div class="ring-info">
+          <div class="ring-grade" id="ringGrade" style="color:var(--muted)">等待分析</div>
+          <div class="ring-desc" id="ringDesc">请开启摄像头并站在画面中央</div>
+        </div>
+      </div>
+    </div>
+    <div class="sec">
+      <div class="sec-t">关键指标</div>
+      <div id="metricsEl"><div class="idle">开启后显示实时数据</div></div>
+    </div>
+    <div class="sec">
+      <div class="sec-t">关节角度</div>
+      <div class="agrid">
+        <div class="acard"><div class="aname">颈部偏斜</div><div class="aval" id="aNeck" style="color:var(--muted)">--°</div><div class="asta" id="aNeckS" style="color:var(--muted)">--</div></div>
+        <div class="acard"><div class="aname">肩部水平</div><div class="aval" id="aShoulder" style="color:var(--muted)">--°</div><div class="asta" id="aShoulderS" style="color:var(--muted)">--</div></div>
+        <div class="acard"><div class="aname">髋部水平</div><div class="aval" id="aHip" style="color:var(--muted)">--°</div><div class="asta" id="aHipS" style="color:var(--muted)">--</div></div>
+        <div class="acard"><div class="aname">脊柱偏斜</div><div class="aval" id="aSpine" style="color:var(--muted)">--°</div><div class="asta" id="aSpineS" style="color:var(--muted)">--</div></div>
+      </div>
+    </div>
+    <div class="sec">
+      <div class="sec-t">问题检测</div>
+      <div id="issuesEl"><div class="idle">分析后显示姿态问题及建议</div></div>
+    </div>
+    <div class="sec">
+      <div class="sec-t">评分历史</div>
+      <div class="tl" id="tlEl"><div class="idle" style="padding:4px;width:100%">开启后显示</div></div>
+      <div class="tl-sub"><span>30秒前</span><span>现在</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Load TF.js from multiple CDN fallbacks for global access
+(function(){
+  var cdns = [
+    'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js',
+    'https://unpkg.com/@tensorflow/tfjs@4.17.0/dist/tf.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/tensorflow/4.17.0/tf.min.js'
+  ];
+  var poseDetCdns = [
+    'https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js',
+    'https://unpkg.com/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js'
+  ];
+
+  window._tfLoaded = false;
+  window._pdLoaded = false;
+
+  function loadScript(urls, idx, cb){
+    if(idx >= urls.length){ cb(new Error('All CDNs failed')); return; }
+    var s = document.createElement('script');
+    s.src = urls[idx];
+    s.onload = function(){ cb(null); };
+    s.onerror = function(){ loadScript(urls, idx+1, cb); };
+    document.head.appendChild(s);
+  }
+
+  window._loadLibs = function(done){
+    loadScript(cdns, 0, function(e1){
+      if(e1){ done(e1); return; }
+      window._tfLoaded = true;
+      loadScript(poseDetCdns, 0, function(e2){
+        if(e2){ done(e2); return; }
+        window._pdLoaded = true;
+        done(null);
+      });
+    });
+  };
+})();
+</script>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let detector = null;
+let rafId = null;
+let frameCount = 0, lastFpsTime = Date.now();
+let scoreHistory = new Array(30).fill(0);
+let histIdx = 0;
+
+const KP = {NOSE:0,L_EYE:1,R_EYE:2,L_EAR:3,R_EAR:4,L_SHOULDER:5,R_SHOULDER:6,L_ELBOW:7,R_ELBOW:8,L_WRIST:9,R_WRIST:10,L_HIP:11,R_HIP:12,L_KNEE:13,R_KNEE:14,L_ANKLE:15,R_ANKLE:16};
+const CONN=[[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16],[3,5],[4,6]];
+const JCOL={5:'#7b61ff',6:'#7b61ff',11:'#ff4d6d',12:'#ff4d6d',13:'#ffb703',14:'#ffb703',15:'#06d6a0',16:'#06d6a0'};
+
+function vis(kp){return kp&&kp.score>0.3;}
+function mid(a,b){return{x:(a.x+b.x)/2,y:(a.y+b.y)/2};}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+function hAng(a,b){return Math.abs(Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI);}
+function colorFor(v){return v>=80?'#06d6a0':v>=60?'#ffb703':'#ef233c';}
+
+function analyze(kps){
+  const r={score:100,issues:[],metrics:{},angles:{}};
+  const p=i=>kps[i], h=i=>vis(kps[i]);
+
+  if(h(5)&&h(6)){
+    const w=dist(p(5),p(6)),diff=Math.abs(p(5).y-p(6).y)/(w+1);
+    r.angles.shoulder=Math.round(hAng(p(5),p(6)));
+    r.score-=Math.min(20,diff*80);
+    r.metrics.shoulder={label:'肩部对称',value:Math.round((1-diff)*100),unit:'%'};
+    if(diff>0.1) r.issues.push({t:'bad',title:'高低肩',desc:'两肩高度差异明显，可能存在肌肉不平衡，建议进行肩部拉伸训练'});
+    else if(diff>0.05) r.issues.push({t:'w',title:'肩部轻微不对称',desc:'肩部有轻微高低差，注意日常姿势均衡'});
+    else r.issues.push({t:'g',title:'肩部对称良好',desc:'双肩高度基本一致，保持良好'});
+  }
+
+  if(h(0)&&h(5)&&h(6)){
+    const sm=mid(p(5),p(6)),w=dist(p(5),p(6));
+    const tilt=Math.abs(p(0).x-sm.x)/(w+1);
+    r.angles.neck=Math.round(tilt*90);
+    r.score-=Math.min(15,tilt*50);
+    if(tilt>0.15) r.issues.push({t:'bad',title:'头部偏斜',desc:'头部明显偏向一侧，建议保持头部居中，耳朵对齐肩膀'});
+    else if(tilt>0.08) r.issues.push({t:'w',title:'头部轻微偏斜',desc:'轻微头部偏斜，注意保持头部垂直'});
+    else r.issues.push({t:'g',title:'头部位置正常',desc:'头部居中对齐'});
+  }
+
+  if(h(11)&&h(12)){
+    const w=dist(p(11),p(12)),diff=Math.abs(p(11).y-p(12).y)/(w+1);
+    r.angles.hip=Math.round(diff*90);
+    r.score-=Math.min(15,diff*70);
+    r.metrics.hip={label:'髋部水平',value:Math.round((1-diff)*100),unit:'%'};
+    if(diff>0.1) r.issues.push({t:'bad',title:'骨盆倾斜',desc:'骨盆明显倾斜，建议加强核心肌群，均匀分配站立重心'});
+    else if(diff>0.05) r.issues.push({t:'w',title:'轻微骨盆倾斜',desc:'骨盆存在轻微倾斜，注意站姿均衡'});
+    else r.issues.push({t:'g',title:'骨盆水平良好',desc:'髋部左右基本对称'});
+  }
+
+  if(h(5)&&h(6)&&h(11)&&h(12)){
+    const sm=mid(p(5),p(6)),hm=mid(p(11),p(12));
+    const sa=Math.abs(Math.atan2(hm.x-sm.x,hm.y-sm.y)*180/Math.PI);
+    r.angles.spine=Math.round(sa);
+    r.score-=Math.min(20,sa*1.5);
+    r.metrics.spine={label:'脊柱垂直度',value:Math.round(100-sa*1.5),unit:'%'};
+    if(sa>8) r.issues.push({t:'bad',title:'脊柱偏斜明显',desc:'躯干明显偏斜，建议咨询专业人士，加强核心稳定训练'});
+    else if(sa>4) r.issues.push({t:'w',title:'躯干轻微偏移',desc:'身体重心略有偏移，注意均匀站立'});
+    else r.issues.push({t:'g',title:'脊柱对齐良好',desc:'躯干保持较好的垂直状态'});
+  }
+
+  if(h(13)&&h(14)&&h(11)&&h(12)){
+    const la=Math.abs(p(13).x-p(11).x),ra=Math.abs(p(14).x-p(12).x);
+    const hw=dist(p(11),p(12));
+    const ratio=(la+ra)/(2*(hw+1));
+    r.metrics.knee={label:'膝盖对齐',value:Math.round(Math.max(0,100-ratio*100)),unit:'%'};
+    r.score-=Math.min(15,ratio*30);
+  }
+
+  r.score=Math.max(0,Math.min(100,Math.round(r.score)));
+  return r;
+}
+
+function drawDash(a,b,ratio){
+  const color=ratio>0.1?'#ef233c':ratio>0.05?'#ffb703':'#06d6a0';
+  ctx.save();ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
+  ctx.strokeStyle=color;ctx.setLineDash([5,5]);ctx.lineWidth=1.5;ctx.stroke();
+  ctx.setLineDash([]);ctx.restore();
+}
+
+function draw(kps){
+  ctx.save();ctx.shadowColor='#00f5d4';ctx.shadowBlur=5;
+  ctx.strokeStyle='rgba(0,245,212,.65)';ctx.lineWidth=2;
+  CONN.forEach(([a,b])=>{
+    if(!vis(kps[a])||!vis(kps[b]))return;
+    ctx.beginPath();ctx.moveTo(kps[a].x,kps[a].y);ctx.lineTo(kps[b].x,kps[b].y);ctx.stroke();
+  });
+  ctx.restore();
+
+  if(vis(kps[5])&&vis(kps[6])) drawDash(kps[5],kps[6],Math.abs(kps[5].y-kps[6].y)/(dist(kps[5],kps[6])+1));
+  if(vis(kps[11])&&vis(kps[12])) drawDash(kps[11],kps[12],Math.abs(kps[11].y-kps[12].y)/(dist(kps[11],kps[12])+1));
+
+  kps.forEach((kp,i)=>{
+    if(!vis(kp))return;
+    const color=JCOL[i]||'#00f5d4';
+    ctx.beginPath();ctx.arc(kp.x,kp.y,6,0,2*Math.PI);ctx.fillStyle='rgba(0,0,0,.4)';ctx.fill();
+    ctx.beginPath();ctx.arc(kp.x,kp.y,4,0,2*Math.PI);ctx.fillStyle=color;
+    ctx.shadowColor=color;ctx.shadowBlur=10;ctx.fill();ctx.shadowBlur=0;
+  });
+}
+
+function updateUI(res){
+  const s=res.score,c=colorFor(s);
+  const off=207-(s/100)*207;
+  document.getElementById('ringCircle').style.strokeDashoffset=off;
+  document.getElementById('ringCircle').style.stroke=c;
+  document.getElementById('ringNum').textContent=s;
+  document.getElementById('ringNum').style.color=c;
+  document.getElementById('camScoreVal').textContent=s;
+  document.getElementById('camScoreVal').style.color=c;
+
+  let grade,desc;
+  if(s>=90){grade='优秀 A+';desc='姿态非常标准，继续保持！';}
+  else if(s>=80){grade='良好 A';desc='姿态基本良好，有小幅改善空间';}
+  else if(s>=70){grade='一般 B';desc='存在一些需要改善的姿态问题';}
+  else if(s>=60){grade='较差 C';desc='多处姿态异常，建议认真改善';}
+  else{grade='警告 D';desc='姿态问题较严重，建议咨询专业人士';}
+  document.getElementById('ringGrade').textContent=grade;
+  document.getElementById('ringGrade').style.color=c;
+  document.getElementById('ringDesc').textContent=desc;
+
+  const mdefs=[{k:'shoulder',icon:'🦴'},{k:'hip',icon:'⚖️'},{k:'spine',icon:'📏'},{k:'knee',icon:'🦵'}];
+  document.getElementById('metricsEl').innerHTML=mdefs.map(d=>{
+    const m=res.metrics[d.k];if(!m)return'';
+    const mc=colorFor(m.value);
+    return`<div class="mrow"><div class="micon">${d.icon}</div><div class="minfo"><div class="mname">${m.label}</div><div class="mbar-bg"><div class="mbar" style="width:${m.value}%;background:${mc};"></div></div></div><div class="mval" style="color:${mc}">${m.value}${m.unit}</div></div>`;
+  }).join('');
+
+  const adefs=[{id:'aNeck',sid:'aNeckS',k:'neck',th:[5,15]},{id:'aShoulder',sid:'aShoulderS',k:'shoulder',th:[3,8]},{id:'aHip',sid:'aHipS',k:'hip',th:[5,15]},{id:'aSpine',sid:'aSpineS',k:'spine',th:[4,8]}];
+  adefs.forEach(d=>{
+    const v=res.angles[d.k];if(v===undefined)return;
+    const ac=v<=d.th[0]?'#06d6a0':v<=d.th[1]?'#ffb703':'#ef233c';
+    document.getElementById(d.id).textContent=v+'°';document.getElementById(d.id).style.color=ac;
+    document.getElementById(d.sid).textContent=v<=d.th[0]?'正常':v<=d.th[1]?'注意':'异常';document.getElementById(d.sid).style.color=ac;
+  });
+
+  document.getElementById('issuesEl').innerHTML=res.issues.length===0
+    ?'<div class="idle">未检测到明显姿态问题</div>'
+    :res.issues.map(iss=>`<div class="issue ${iss.t==='w'?'w':iss.t==='g'?'g':''}"><div class="idot ${iss.t==='w'?'w':iss.t==='g'?'g':''}"></div><div class="itxt"><div class="ititle">${iss.title}</div>${iss.desc}</div></div>`).join('');
+
+  scoreHistory[histIdx%30]=s;histIdx++;
+  const sorted=[...Array(30).keys()].map(i=>scoreHistory[(histIdx+i)%30]);
+  document.getElementById('tlEl').innerHTML=sorted.map(sv=>{
+    const bh=Math.max(3,(sv/100)*36),bc=sv>0?colorFor(sv):'var(--border)';
+    return`<div class="tlb" style="height:${bh}px;background:${bc};"></div>`;
+  }).join('');
+}
+
+async function loop(){
+  if(!detector)return;
+  try{
+    canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const poses=await detector.estimatePoses(video,{flipHorizontal:false});
+    if(poses.length>0){const kps=poses[0].keypoints;draw(kps);updateUI(analyze(kps));}
+    frameCount++;
+    const now=Date.now();
+    if(now-lastFpsTime>1000){document.getElementById('fpsEl').textContent=frameCount+' FPS';frameCount=0;lastFpsTime=now;}
+  }catch(e){console.warn(e);}
+  rafId=requestAnimationFrame(loop);
+}
+
+async function startApp(){
+  const btn=document.getElementById('startBtn');
+  const errEl=document.getElementById('errEl');
+  btn.textContent='加载中...';btn.disabled=true;errEl.style.display='none';
+
+  try{
+    btn.textContent='下载模型...';
+    await new Promise((res,rej)=>window._loadLibs(e=>e?rej(e):res()));
+
+    await tf.ready();
+    detector=await poseDetection.createDetector(
+      poseDetection.SupportedModels.MoveNet,
+      {modelType:poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING}
+    );
+
+    btn.textContent='开启摄像头...';
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
+    video.srcObject=stream;
+    await new Promise(res=>video.onloadedmetadata=res);
+
+    document.getElementById('overlay').style.display='none';
+    document.getElementById('camScore').style.display='block';
+    document.getElementById('dot').classList.add('on');
+    document.getElementById('statusEl').textContent='分析中';
+    document.getElementById('statusEl').style.color='var(--accent)';
+    loop();
+  }catch(e){
+    errEl.textContent='错误: '+(e.message||'请允许摄像头权限后重试');
+    errEl.style.display='block';
+    btn.textContent='重试';btn.disabled=false;
+  }
+}
+</script>
+</body>
+</html>
